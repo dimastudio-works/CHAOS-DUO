@@ -1,0 +1,505 @@
+
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHAOS DUO</title>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+  }
+}
+</script>
+
+<style>
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  overflow:hidden;
+  background:#090719;
+  color:white;
+  font-family:Arial,sans-serif;
+}
+#game { position:fixed; inset:0; }
+canvas { display:block; }
+
+.panel {
+  position:fixed;
+  z-index:2;
+  left:50%;
+  transform:translateX(-50%);
+  width:min(440px,92%);
+  background:rgba(13,10,35,.91);
+  border:1px solid #7650b8;
+  border-radius:20px;
+  padding:18px;
+  box-shadow:0 0 35px #7134b455;
+  backdrop-filter:blur(12px);
+}
+#top { top:14px; text-align:center; }
+#task { bottom:15px; text-align:center; }
+h1 {
+  margin:0;
+  font-size:26px;
+  letter-spacing:4px;
+  color:#d9b6ff;
+}
+.subtitle { color:#a99bc9; font-size:12px; margin-top:5px; }
+#level { color:#c5a1ff; margin:12px 0 4px; }
+#taskName { font-size:21px; font-weight:bold; margin:12px 0; }
+#description { color:#c9c2df; font-size:14px; line-height:1.5; }
+.players {
+  display:flex;
+  gap:10px;
+  margin-top:15px;
+}
+.player {
+  flex:1;
+  padding:11px 5px;
+  background:#211a3e;
+  border-radius:12px;
+  font-size:13px;
+}
+.player.done { background:#174b39; color:#8affc6; }
+button {
+  border:0;
+  border-radius:12px;
+  padding:13px;
+  font-size:14px;
+  font-weight:bold;
+  cursor:pointer;
+}
+.confirm {
+  width:100%;
+  margin-top:10px;
+  color:white;
+  background:linear-gradient(100deg,#7845d8,#b044cf);
+}
+.confirm:disabled { opacity:.4; cursor:not-allowed; }
+#progress {
+  height:7px;
+  background:#29213f;
+  border-radius:10px;
+  margin-top:13px;
+  overflow:hidden;
+}
+#bar {
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#8849e9,#f08bff);
+  transition:width 1s;
+}
+#status { font-size:12px; color:#c6b8e8; margin-top:9px; }
+#toast {
+  position:fixed;
+  z-index:5;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  background:#21133e;
+  border:1px solid #bc85ff;
+  padding:20px;
+  border-radius:18px;
+  display:none;
+  text-align:center;
+}
+</style>
+</head>
+
+<body>
+<div id="game"></div>
+
+<div class="panel" id="top">
+  <h1>CHAOS DUO</h1>
+  <div class="subtitle">TWO PLAYERS · ONE ADVENTURE</div>
+  <div id="level">LEVEL 01</div>
+  <div class="subtitle">СПІЛЬНА ПОДОРОЖ ДІМИ ТА СОНІ</div>
+</div>
+
+<div class="panel" id="task">
+  <div class="subtitle">🎲 RANDOM QUEST</div>
+  <div id="taskName">Завантаження...</div>
+  <div id="description"></div>
+
+  <div class="players">
+    <div class="player" id="dima">💜 ДІМА<br>Очікується</div>
+    <div class="player" id="sonya">💗 СОНЯ<br>Очікується</div>
+  </div>
+
+  <button class="confirm" id="dimaBtn">ДІМА: ВИКОНАНО</button>
+  <button class="confirm" id="sonyaBtn">СОНЯ: ВИКОНАНО</button>
+
+  <div id="progress"><div id="bar"></div></div>
+  <div id="status">Очікуємо підтвердження обох гравців</div>
+</div>
+
+<div id="toast">
+  <h2>🚀 РІВЕНЬ ПРОЙДЕНО!</h2>
+  <p>Ви разом рухаєтесь далі!</p>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- SCENE ----------
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x11102c);
+scene.fog = new THREE.Fog(0x11102c, 25, 100);
+
+const camera = new THREE.PerspectiveCamera(
+  65, innerWidth/innerHeight, .1, 200
+);
+camera.position.set(0, 5, 9);
+camera.lookAt(0, 0, -5);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('game').appendChild(renderer.domElement);
+
+// ---------- LIGHTS ----------
+
+scene.add(new THREE.HemisphereLight(0xc4b8ff,0x30204d,2));
+
+const light = new THREE.DirectionalLight(0xffffff,3);
+light.position.set(-5,12,8);
+light.castShadow=true;
+scene.add(light);
+
+// ---------- MATERIALS ----------
+
+const groundMat = new THREE.MeshStandardMaterial({color:0x17152e});
+const pathMat = new THREE.MeshStandardMaterial({
+  color:0x6041a2, roughness:.65
+});
+
+const purple = new THREE.MeshStandardMaterial({
+  color:0xb76aff, roughness:.4
+});
+const pink = new THREE.MeshStandardMaterial({
+  color:0xff85cb, roughness:.4
+});
+
+// ---------- GROUND ----------
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200,200),
+  groundMat
+);
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-.15;
+ground.receiveShadow=true;
+scene.add(ground);
+
+// ---------- ROAD ----------
+
+const road = new THREE.Mesh(
+  new THREE.BoxGeometry(5,.25,120),
+  pathMat
+);
+road.position.set(0,-.02,-35);
+road.receiveShadow=true;
+scene.add(road);
+
+// Road borders
+for (const x of [-2.6,2.6]) {
+  const edge = new THREE.Mesh(
+    new THREE.BoxGeometry(.13,.2,120),
+    new THREE.MeshStandardMaterial({color:0xc17cff,emissive:0x54208c})
+  );
+  edge.position.set(x,.1,-35);
+  scene.add(edge);
+}
+
+// ---------- CHECKPOINTS ----------
+
+const checkpoints=[];
+
+for(let i=0;i<15;i++){
+  const group=new THREE.Group();
+  const z=-i*8-5;
+
+  const ring=new THREE.Mesh(
+    new THREE.TorusGeometry(1.1,.09,12,40),
+    new THREE.MeshStandardMaterial({
+      color:0xd08aff,
+      emissive:0x6425a0
+    })
+  );
+  ring.position.set(0,2,z);
+  group.add(ring);
+
+  const postMat=new THREE.MeshStandardMaterial({color:0x9c68ff});
+
+  for(const x of [-1.9,1.9]){
+    const post=new THREE.Mesh(
+      new THREE.CylinderGeometry(.12,.12,2.1,12),
+      postMat
+    );
+    post.position.set(x,1,z);
+    group.add(post);
+  }
+
+  scene.add(group);
+  checkpoints.push(group);
+}
+
+// ---------- CHARACTERS ----------
+
+function createCharacter(material,x){
+  const group=new THREE.Group();
+
+  const body=new THREE.Mesh(
+    new THREE.CapsuleGeometry(.42,.65,5,12),
+    material
+  );
+  body.position.y=.8;
+  body.castShadow=true;
+  group.add(body);
+
+  const head=new THREE.Mesh(
+    new THREE.SphereGeometry(.37,20,20),
+    new THREE.MeshStandardMaterial({color:0xffd8bd})
+  );
+  head.position.y=1.55;
+  head.castShadow=true;
+  group.add(head);
+
+  const eyeMat=new THREE.MeshBasicMaterial({color:0x21132c});
+
+  for(const ex of [-.12,.12]){
+    const eye=new THREE.Mesh(
+      new THREE.SphereGeometry(.035,8,8),
+      eyeMat
+    );
+    eye.position.set(ex,1.6,.33);
+    group.add(eye);
+  }
+
+  group.position.set(x,0,2);
+  scene.add(group);
+  return group;
+}
+
+const dimaCharacter=createCharacter(purple,-.65);
+const sonyaCharacter=createCharacter(pink,.65);
+
+// ---------- DECORATIONS ----------
+
+for(let i=0;i<90;i++){
+  const star=new THREE.Mesh(
+    new THREE.SphereGeometry(.07+Math.random()*.1,8,8),
+    new THREE.MeshBasicMaterial({
+      color:Math.random()>.5?0xd9aaff:0x8b9dff
+    })
+  );
+
+  star.position.set(
+    (Math.random()-.5)*55,
+    Math.random()*13+1,
+    -Math.random()*100
+  );
+  scene.add(star);
+}
+
+// ---------- QUESTS ----------
+
+const quests=[
+  ["Заплануйте зустріч 📅","Домовтеся про день, час і місце, зручні для вас обох."],
+  ["Телефонний дзвінок 📞","Зателефонуйте одне одному, коли обом буде зручно."],
+  ["Спільний сюрприз 🎁","Підготуйте одне одному маленький сюрприз."],
+  ["Спільне фото 📸","Зробіть фотографію разом, якщо матимете нагоду."],
+  ["Цікава розмова 💬","Обговоріть тему, про яку раніше мало говорили."],
+  ["Прогулянка 🌳","Домовтеся про спільну прогулянку."],
+  ["Ігровий вечір 🎮","Зіграйте разом у будь-яку гру."],
+  ["Смішна історія 😂","Розкажіть одне одному щось кумедне."],
+  ["Музичний обмін 🎵","Поділіться піснею, яка вам подобається."],
+  ["Мінічелендж ⭐","Придумайте одне одному веселе безпечне завдання."]
+];
+
+let used=[];
+let level=1;
+let dimaDone=false;
+let sonyaDone=false;
+let currentQuest=null;
+let nextQuestAt=0;
+
+// ---------- DAILY QUEST ----------
+
+function dayKey(hour){
+  const d=new Date();
+  if(hour===12 && d.getHours()<12) d.setDate(d.getDate()-1);
+  return d.toLocaleDateString('sv-SE')+"-"+hour;
+}
+
+function randomQuest(){
+  let available=quests.map((q,i)=>i).filter(i=>!used.includes(i));
+
+  if(available.length===0){
+    used=[];
+    available=quests.map((q,i)=>i);
+  }
+
+  const index=available[Math.floor(Math.random()*available.length)];
+  used.push(index);
+  return quests[index];
+}
+
+function loadQuest(){
+  const hour=new Date().getHours()>=12?12:0;
+  const key=dayKey(hour);
+  const saved=JSON.parse(localStorage.getItem('chaosQuest')||'{}');
+
+  if(saved.key===key){
+    currentQuest=saved.quest;
+    used=saved.used||[];
+    level=saved.level||1;
+  }else{
+    currentQuest=randomQuest();
+    dimaDone=false;
+    sonyaDone=false;
+    save();
+  }
+
+  showQuest();
+}
+
+function save(){
+  localStorage.setItem('chaosQuest',JSON.stringify({
+    key:dayKey(new Date().getHours()>=12?12:0),
+    quest:currentQuest,
+    used,
+    level
+  }));
+}
+
+function showQuest(){
+  document.getElementById('taskName').textContent=currentQuest[0];
+  document.getElementById('description').textContent=currentQuest[1];
+  updateUI();
+}
+
+function updateUI(){
+  document.getElementById('dima').className='player'+(dimaDone?' done':'');
+  document.getElementById('sonya').className='player'+(sonyaDone?' done':'');
+
+  document.getElementById('dima').innerHTML=
+    '💜 ДІМА<br>'+(dimaDone?'✓ Виконано':'Очікується');
+
+  document.getElementById('sonya').innerHTML=
+    '💗 СОНЯ<br>'+(sonyaDone?'✓ Виконано':'Очікується');
+
+  document.getElementById('bar').style.width=
+    ((Number(dimaDone)+Number(sonyaDone))/2*100)+'%';
+
+  document.getElementById('status').textContent=
+    dimaDone&&sonyaDone?'Обидва підтвердили! 🚀':
+    'Очікуємо підтвердження обох гравців';
+
+  document.getElementById('dimaBtn').disabled=dimaDone;
+  document.getElementById('sonyaBtn').disabled=sonyaDone;
+
+  document.getElementById('level').textContent='LEVEL '+String(level).padStart(2,'0');
+}
+
+document.getElementById('dimaBtn').onclick=()=>{
+  dimaDone=true;
+  updateUI();
+  checkComplete();
+};
+
+document.getElementById('sonyaBtn').onclick=()=>{
+  sonyaDone=true;
+  updateUI();
+  checkComplete();
+};
+
+function checkComplete(){
+  if(!dimaDone||!sonyaDone)return;
+
+  level++;
+  save();
+
+  document.getElementById('toast').style.display='block';
+
+  setTimeout(()=>{
+    document.getElementById('toast').style.display='none';
+    nextQuest();
+  },2200);
+}
+
+function nextQuest(){
+  currentQuest=randomQuest();
+  dimaDone=false;
+  sonyaDone=false;
+  save();
+  showQuest();
+  targetProgress+=8;
+}
+
+loadQuest();
+
+// ---------- CAMERA MOVEMENT ----------
+
+let targetProgress=0;
+let currentProgress=0;
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  currentProgress+=(targetProgress-currentProgress)*.025;
+
+  camera.position.z=9-currentProgress;
+  camera.position.y=5+Math.sin(Date.now()*.001)*.08;
+  camera.lookAt(0,0,-5-currentProgress);
+
+  dimaCharacter.position.z=2-currentProgress;
+  sonyaCharacter.position.z=2-currentProgress;
+
+  dimaCharacter.position.y=Math.abs(Math.sin(Date.now()*.004))*.06;
+  sonyaCharacter.position.y=Math.abs(Math.sin(Date.now()*.004+1))*.06;
+
+  checkpoints.forEach((c,i)=>{
+    c.children[0].rotation.z=Date.now()*.0008+i;
+  });
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+// ---------- SCHEDULE ----------
+
+function checkTime(){
+  const now=new Date();
+  const hour=now.getHours();
+  const minute=now.getMinutes();
+
+  if((hour===0||hour===12)&&minute===0){
+    const key=dayKey(hour);
+    if(localStorage.getItem('chaosTimeKey')!==key){
+      localStorage.setItem('chaosTimeKey',key);
+      currentQuest=randomQuest();
+      dimaDone=false;
+      sonyaDone=false;
+      save();
+      showQuest();
+    }
+  }
+}
+setInterval(checkTime,15000);
+
+window.addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
